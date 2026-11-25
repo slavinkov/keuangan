@@ -523,7 +523,7 @@ function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama 
 
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.11.25-3';
+const APP_VER = '2026.11.25-4';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -973,11 +973,11 @@ async function simpan() {
 
 /* ---------- BAGI GAJI ---------- */
 const BAGI_DEFAULT = {
-  sumber: 'BCA Shina',
+  sumber: 'Shina - BCA',
   bagi: [
     { nama: 'Cicilan Mobil', jumlah: 3166700, ke: 'K|Cicilan Utang', utang: 'mobil' },
-    { nama: 'Shina', jumlah: 1000000, ke: 'K|Anak' },
-    { nama: 'Dini', jumlah: 1500000, ke: 'K|Pinjaman & Uang Keluarga' },
+    { nama: 'Shina', jumlah: 500000, ke: 'T|Shina - SeaBank' },   // 500rb lagi tetap di Shina - BCA
+    { nama: 'Dini', jumlah: 1500000, ke: 'T|Jajan Dini' },
     { nama: 'Elang', jumlah: 1500000, ke: 'T|Jajan Elang' },
     { nama: 'Mama', jumlah: 2500000, ke: 'K|Pinjaman & Uang Keluarga' },
     { nama: 'Rumah', jumlah: 6000000, ke: 'T|Uang Rumah' },
@@ -1002,6 +1002,12 @@ function bukaBagi() {
   if (!INIT) return toast('Tunggu data selesai dimuat…');
   let t = null; try { t = JSON.parse(localStorage.getItem('keu_bagi') || 'null'); } catch (e) {}
   BAGI = JSON.parse(JSON.stringify(t && t.bagi ? t : BAGI_DEFAULT));
+  // akun "BCA Shina" sudah diganti nama → "Shina - BCA"; Shina sekarang transfer 500rb ke Shina - SeaBank
+  if (BAGI.sumber === 'BCA Shina') BAGI.sumber = 'Shina - BCA';
+  BAGI.bagi.forEach(r => { if (r.ke === 'T|BCA Shina') r.ke = 'T|Shina - BCA';
+    if (r.nama === 'Shina' && r.ke === 'K|Anak') { r.ke = 'T|Shina - SeaBank'; r.jumlah = 500000; }
+    if (r.nama === 'Dini' && r.ke === 'K|Pinjaman & Uang Keluarga') r.ke = 'T|Jajan Dini'; });
+  if (!akunAktif().includes(BAGI.sumber)) BAGI.sumber = BAGI_DEFAULT.sumber;
   BAGI.tgl = INIT.hariIni;
   renderBagi(); bukaSheet('bagi'); $('bagi').scrollTop = 0;
 }
