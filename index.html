@@ -297,6 +297,13 @@
   .tren2 em { font-style:normal; font-size:10px; font-weight:700; }
   .ut-row { padding:8px 0; } .ut-row + .ut-row { border-top:1px solid var(--line); }
   .ut-h { display:flex; justify-content:space-between; margin-bottom:6px; }
+  .ak-sel { width:auto; max-width:55%; padding:6px 10px; font-size:13px; font-weight:700; }
+  .ak-sum { display:grid; grid-template-columns:repeat(2,1fr); gap:8px 12px; margin-bottom:10px; }
+  .ak-sum > div { display:flex; flex-direction:column; gap:1px; font-size:12px; color:var(--muted); } .ak-sum b { font-size:15px; color:var(--text); }
+  .ak-kat { display:block; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--line); padding:9px 2px; font:inherit; color:var(--text); }
+  .ak-kat:first-child { border-top:0; }
+  .ak-kat .h { display:flex; justify-content:space-between; gap:8px; } .ak-kat .h span:first-child { font-weight:600; } .ak-kat .h b { white-space:nowrap; }
+  .ak-kat .bar i { background:var(--s1); } .ak-kat small { color:var(--muted); font-size:11px; }
   #lap .t2 { white-space:normal; overflow:visible; text-overflow:clip; }
   .ut-d { font-size:12px; color:var(--muted); margin-top:4px; line-height:1.5; } .ut-d b { color:var(--text); }
   .stack-leg span:first-child { white-space:nowrap; }
@@ -516,7 +523,7 @@ function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama 
 
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.11.25-2';
+const APP_VER = '2026.11.25-3';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1173,6 +1180,47 @@ async function bukaKatLap(nama) {
       <button class="btn ghost" onclick="tutupSheet()">Tutup</button>`;
   } catch (e) { $('detailBody').innerHTML = `<div class="out">❌ ${esc(e.message)}</div>`; }
 }
+/* ---------- Laporan per akun ---------- */
+let LAP_AKUN = null;
+function lapAkunPilih() {
+  const ada = akunAktif();
+  if (!LAP_AKUN) { try { LAP_AKUN = localStorage.getItem('keu_lapakun'); } catch (e) {} }
+  if (!ada.includes(LAP_AKUN)) LAP_AKUN = ada.includes('Jajan Elang') ? 'Jajan Elang' : ada[0];
+  return LAP_AKUN;
+}
+async function muatAkunLap() {
+  const [y, m] = BULAN.lap, akun = lapAkunPilih(), el = () => $('lapAkunBody');
+  if (!el()) return;
+  let list;
+  try { list = await callC('apiTransaksi', y, m, akun); } catch (e) { if (el()) el().innerHTML = `<div class="out">❌ ${esc(e.message)}</div>`; return; }
+  if (!el() || BULAN.lap[0] !== y || BULAN.lap[1] !== m || LAP_AKUN !== akun) return;
+  const keluar = list.filter(t => t.tipe === 'Pengeluaran' && t.akun === akun);
+  const sum = a => a.reduce((s, t) => s + t.jumlah, 0);
+  const tKeluar = sum(keluar), tMasuk = sum(list.filter(t => t.tipe === 'Pemasukan' && t.akun === akun));
+  const tfIn = sum(list.filter(t => t.tipe === 'Transfer' && t.tujuan === akun)), tfOut = sum(list.filter(t => t.tipe === 'Transfer' && t.akun === akun));
+  const per = {}; keluar.forEach(t => { const k = t.kat || 'Tanpa kategori'; (per[k] = per[k] || { j: 0, n: 0 }).j += t.jumlah; per[k].n++; });
+  const kat = Object.entries(per).sort((a, b) => b[1].j - a[1].j);
+  const maks = kat.length ? kat[0][1].j : 1;
+  let h = `<div class="ak-sum">
+      <div>Keluar (belanja)<b class="out">${rp(tKeluar)}</b></div><div>Masuk<b class="in">${rp(tMasuk)}</b></div>
+      <div>Transfer masuk<b>${rp(tfIn)}</b></div><div>Transfer keluar<b>${rp(tfOut)}</b></div></div>`;
+  if (!kat.length) h += `<div class="muted">Belum ada pengeluaran dari ${esc(akun)} di cycle ini.</div>`;
+  else {
+    h += `<div class="t2" style="margin-bottom:4px">Paling banyak keluar ke:</div><div>${kat.map(([k, v]) => `<button class="ak-kat" data-k="${esc(k)}">
+        <div class="h"><span>${ikonKat(k, 'Pengeluaran')} ${esc(k)}</span><b>${rp(v.j)}</b></div>
+        <div class="bar"><i style="width:${pct(v.j / maks)}%"></i></div><small>${pctTeks(v.j / tKeluar)} • ${v.n} transaksi</small></button>`).join('')}</div>`;
+    const top = keluar.slice().sort((a, b) => b.jumlah - a.jumlah).slice(0, 5);
+    h += `<div class="t2" style="margin:12px 0 4px">5 pengeluaran terbesar:</div><div class="list">${top.map(itemTx).join('')}</div>`;
+  }
+  el().innerHTML = h;
+  el().querySelectorAll('.ak-kat').forEach(b => b.onclick = () => bukaAkunKat(akun, b.dataset.k, keluar));
+}
+function bukaAkunKat(akun, kat, keluar) {
+  const [y, m] = BULAN.lap, list = keluar.filter(t => (t.kat || 'Tanpa kategori') === kat).sort((a, b) => b.jumlah - a.jumlah);
+  $('detailBody').innerHTML = `<h2>${esc(kat)}</h2><div class="muted" style="margin-bottom:8px">${esc(akun)} • ${teksRentang(y, m)} • ${list.length} transaksi • ${rp(list.reduce((s, t) => s + t.jumlah, 0))}</div>
+    <div class="list">${list.map(itemTx).join('')}</div><button class="btn ghost" onclick="tutupSheet()">Tutup</button>`;
+  bukaSheet('detail');
+}
 function pilihCycleLap(y, m) { BULAN.lap = [y, m]; loadLap(); }
 async function loadLap() {
   const [y, m] = BULAN.lap; $('lapMonth').innerHTML = labelSiklus(y, m);
@@ -1220,6 +1268,8 @@ function renderLap(r, ut) {
         <i style="background:${s.warna}"></i><span class="lg-n">${esc(s.nama)}</span><span class="lg-p">${pctTeks(s.nilai / r.keluar)}</span><span class="lg-v">${rp(s.nilai)}</span>${i < top.length ? '<span class="chev">›</span>' : '<span class="chev"></span>'}</button>`).join('')}</div>
       <div class="t2" style="margin-top:6px">Ketuk kategori untuk melihat transaksinya.</div></div>`;
   }
+  // Per akun: pengeluaran dari satu akun, ke mana saja
+  h += `<div class="card" id="lapAkunCard"><h3><span>Per akun</span><select class="ak-sel" id="lapAkun">${akunAktif().map(a => `<option ${a === lapAkunPilih() ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></h3><div id="lapAkunBody"><div class="loading">Memuat…</div></div></div>`;
   // 6. Rutin vs tidak rutin
   if (r.keluar > 0) {
     const rut = r.keluarRutin, non = r.keluar - r.keluarRutin;
@@ -1255,6 +1305,8 @@ function renderLap(r, ut) {
     h += `<div class="card"><h3><span>Sumber pemasukan</span></h3><div class="list">${mas.map(k => `<div class="it"><div class="ic">${k.ikon}</div><div class="grow"><div class="t1">${esc(k.nama)}</div><div class="t2">${pctTeks(k.jumlah / r.masuk)} dari total masuk</div></div><div class="amt in">${rp(k.jumlah)}</div></div>`).join('')}</div></div>`;
   }
   $('lap').innerHTML = h;
+  $('lapAkun').onchange = e => { LAP_AKUN = e.target.value; try { localStorage.setItem('keu_lapakun', LAP_AKUN); } catch (x) {} muatAkunLap(); };
+  muatAkunLap();
   const seg = $('lapSeg'); if (seg) seg.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); LAP_RUTIN = b.dataset.r === '1'; renderLap(r, ut); });
 }
 let REN = null, RENSEMUA = false;
