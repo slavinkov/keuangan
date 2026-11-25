@@ -239,6 +239,9 @@
   .bg-x, .bg-cek { flex:none; width:30px; height:30px; border-radius:10px; border:1px solid var(--glass-brd); background:var(--glass-strong); color:var(--muted); font-size:15px; display:flex; align-items:center; justify-content:center; padding:0; }
   .bg-cek.on { background:var(--accent); color:#fff; border-color:transparent; }
   .bg-add { margin-top:10px; width:100%; }
+  .bg-bud { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:12px; color:var(--muted); }
+  .bg-bud button { background:none; border:0; padding:0; font:inherit; color:var(--accent); font-weight:700; }
+  .bg-bud .beda { color:var(--orange); font-weight:700; } .bg-bud .pas { color:var(--green); font-weight:700; }
   #bagi { padding-bottom:0; }
   .bg-sum { position:sticky; bottom:0; margin:14px -16px 0; padding:10px 16px calc(10px + env(safe-area-inset-bottom)); background:var(--card);
             border-top:1px solid var(--glass-brd); box-shadow:0 -8px 24px rgba(0,0,0,.08); z-index:2; }
@@ -510,7 +513,7 @@ function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama 
 
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.11.20-2';
+const APP_VER = '2026.11.25-1';
 try { if (localStorage.getItem('keu_ver') !== APP_VER) { Object.keys(localStorage).filter(k => k.startsWith('keu_c_') || k === 'keu_boot').forEach(k => localStorage.removeItem(k)); localStorage.setItem('keu_ver', APP_VER); } } catch (e) {}
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1002,6 +1005,17 @@ function opsiKe(ke, sumber) {
   const ada = (jenis === 'T' && akunAktif().includes(nilai) && nilai !== sumber) || (jenis === 'K' && katTipe('Pengeluaran').includes(nilai));
   return `<option value="" ${ada ? '' : 'selected'} disabled>Pilih tujuan / kategori…</option><optgroup label="Pindah ke akun (Transfer)">${t}</optgroup><optgroup label="Pengeluaran (kategori)">${k}</optgroup>`;
 }
+function budgetBagi(nama) {   // budget per pos = pembagian awal
+  const n = String(nama || '').trim().toLowerCase();
+  const d = BAGI_DEFAULT.bagi.find(x => x.nama.toLowerCase() === n);
+  return d ? d.jumlah : null;
+}
+function teksBud(r, i) {
+  const b = budgetBagi(r.nama); if (b == null) return '';
+  const j = r.jumlah || 0, s = j - b;
+  const ket = !j ? '' : s === 0 ? '<span class="pas">✓ sesuai</span>' : `<span class="beda">${s > 0 ? '+' : '−'}${rp(Math.abs(s))} dari budget</span>`;
+  return `Budget <button data-isi="${i}" aria-label="Isi sesuai budget">${rp(b)}</button>${ket}`;
+}
 function renderBagi() {
   const B = BAGI;
   let h = `<label>Tanggal</label><input type="date" id="bgTgl" value="${esc(B.tgl || '')}">`;
@@ -1015,7 +1029,8 @@ function renderBagi() {
       <div class="bg-l1"><input class="nm" data-b="${i}" data-f="nama" value="${esc(r.nama)}" placeholder="Nama">
         <input class="jm" data-b="${i}" data-f="jumlah" inputmode="numeric" value="${angkaRp(r.jumlah)}" placeholder="Rp0">
         <button class="bg-x" data-hapus="${i}" aria-label="Hapus baris">✕</button></div>
-      <div class="bg-l2"><select data-b="${i}" data-f="ke">${opsiKe(r.ke, B.sumber)}</select>${hut}</div></div>`;
+      <div class="bg-l2"><select data-b="${i}" data-f="ke">${opsiKe(r.ke, B.sumber)}</select>${hut}</div>
+      <div class="bg-bud" id="bgBud${i}">${teksBud(r, i)}</div></div>`;
   }).join('');
   h += `<button class="btn ghost bg-add" id="bgTambah">＋ Tambah baris</button>`;
   h += `<div class="bg-sum"><div class="ring" id="bgSum"></div>
@@ -1025,6 +1040,9 @@ function renderBagi() {
   // event
   $('bgTgl').onchange = e => B.tgl = e.target.value;
   $('bgSumber').onchange = e => { B.sumber = e.target.value; renderBagi(); };
+  $('bagiBody').onclick = e => { const t = e.target.closest('[data-isi]'); if (!t) return;
+    const i = +t.dataset.isi, b = budgetBagi(B.bagi[i].nama); if (b == null) return;
+    B.bagi[i].jumlah = b; const el = $('bagiBody').querySelector(`input.jm[data-b="${i}"]`); if (el) el.value = angkaRp(b); ringkasBagi(); };
   $('bagiBody').querySelectorAll('[data-hapus]').forEach(b => b.onclick = () => { B.bagi.splice(+b.dataset.hapus, 1); renderBagi(); });
   $('bgTambah').onclick = () => { B.bagi.push({ nama: '', jumlah: 0, ke: '' }); renderBagi(); const n = $('bagiBody').querySelectorAll('input.nm[data-b]'); n[n.length - 1].focus(); };
   $('bgReset').onclick = () => { if (!confirm('Kembalikan semua baris ke pembagian awal?')) return; const tgl = B.tgl; BAGI = JSON.parse(JSON.stringify(BAGI_DEFAULT)); BAGI.tgl = tgl; renderBagi(); };
@@ -1055,7 +1073,9 @@ function ringkasBagi() {
   const B = BAGI;
   const dibagi = B.bagi.reduce((s, r) => s + (r.jumlah || 0), 0);
   const ak = INIT.akun.find(a => a.nama === B.sumber), saldo = ak ? ak.saldo : 0, sisa = saldo - dibagi;
-  $('bgSum').innerHTML = `<div>Total<b class="out">${rp(dibagi)}</b></div>
+  B.bagi.forEach((r, i) => { const el = $('bgBud' + i); if (el) el.innerHTML = teksBud(r, i); });
+  const totBud = B.bagi.reduce((s, r) => s + (budgetBagi(r.nama) || 0), 0);
+  $('bgSum').innerHTML = `<div>Total<b class="out">${rp(dibagi)}</b><span>budget ${rp(totBud)}</span></div>
     <div>Saldo ${esc(B.sumber)} setelah ini<b class="${sisa >= 0 ? 'in' : 'out'}">${rp(sisa)}</b></div>`;
   $('bgSimpan').textContent = `Simpan ${daftarBagi().length} transaksi`;
 }
