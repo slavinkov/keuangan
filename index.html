@@ -523,7 +523,7 @@ function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama 
 
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.11.25-4';
+const APP_VER = '2026.11.29-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1326,7 +1326,7 @@ function renderRen() {
   const tot = r.bagian.find(b => b.nama === 'TOTAL') || r.bagian[r.bagian.length - 1];
   const bag = r.bagian.filter(b => b.nama !== 'TOTAL');
   const belum = r.items.filter(i => i.sisa > 0);
-  const tampil = RENSEMUA ? r.items : belum;
+  const tampil = RENSEMUA ? belum.concat(r.items.filter(i => !(i.sisa > 0))) : belum;   // belum lunas dulu, lunas di bawah
   el.innerHTML = `
     <div class="card hero"><div class="lbl">Progres Pembayaran</div><div class="big">${pct(tot.progress)}%</div>
       <div class="row"><div><span class="lbl">Dibayar</span><b>${rpS(tot.dibayar)}</b></div><div><span class="lbl">Sisa</span><b>${rpS(tot.sisa)}</b></div></div>
