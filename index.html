@@ -459,7 +459,7 @@ async function call(fn, ...args) {
   return j.data;
 }
 /* ---------- cache di HP: tampil instan, perbarui di belakang ---------- */
-const UBAH = ['apiSimpan', 'apiSimpanBanyak', 'apiHapus', 'apiSetCicilan', 'apiEdit', 'apiRenovasiBayar'];
+const UBAH = ['apiSimpan', 'apiSimpanBanyak', 'apiHapus', 'apiSetCicilan', 'apiEdit', 'apiRenovasiBayar', 'apiBayarUtang'];
 const MEM = {}, SEGAR_PADA = {}; let GEN = 0;
 function bersihCache() {
   GEN++;
@@ -523,7 +523,7 @@ function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama 
 
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.11.29-1';
+const APP_VER = '2026.12.14-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1136,17 +1136,86 @@ function renderUtang() {
       <div style="text-align:right"><div class="amt ${u.sisa ? 'out' : 'in'}">${u.sisa ? rp(u.sisa) : 'Lunas ✅'}</div><div class="t2">dari ${rp(u.total)}</div></div></div>
       <div class="bar"><i style="width:${pct(u.progress)}%;background:${u.sisa ? 'var(--red)' : 'var(--green)'}"></i></div>
       <div class="t2" style="margin-top:6px">${pct(u.progress)}% lunas${u.next ? ' • berikutnya ' + tglID(u.next) + ' • ' + rp(u.nextAmt) : ''}${u.lunasPada && u.sisa ? ' • selesai ' + tglID(u.lunasPada) : ''} <span style="float:right">${open ? '▲' : '▼'}</span></div></div>
+      ${u.sisa ? `<button class="btn" style="margin:10px 0 0;padding:11px" onclick="bukaBayarUtang('${esc(u.nama)}')">💸 Bayar ${esc(u.nama)}</button>` : ''}
       ${open ? `<div class="list" style="margin-top:8px">${(() => { const lunas = j.filter(r => r.status === 'Lunas'), belum = j.filter(r => r.status !== 'Lunas');
         const tampil = lihatLunas[u.nama] ? j : belum.concat(lunas.slice(-1)).sort((a, b) => a.due < b.due ? -1 : 1);
         return (lunas.length > 1 ? `<div class="t2" style="padding:6px 0" onclick="event.stopPropagation();lihatLunas['${esc(u.nama)}']=!lihatLunas['${esc(u.nama)}'];renderUtang()">${lihatLunas[u.nama] ? '▲ Sembunyikan' : '▼ Tampilkan'} ${lunas.length} cicilan lunas</div>` : '') + tampil.map(r => {
         const telat = r.status === 'Belum' && r.due < today;
-        return `<div class="it"><div class="grow"><div class="t1">${esc(r.periode)}</div><div class="t2">Jatuh tempo ${tglID(r.due)}${r.bayar ? ' • dibayar ' + tglID(r.bayar) : ''}</div></div>
+        return `<div class="it"><div class="grow"><div class="t1">${esc(r.periode)}${r.bukti ? ` <a href="${esc(r.bukti)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:var(--blue);font-size:13px;font-weight:600;text-decoration:none">🧾 Bukti</a>` : ''}</div><div class="t2">Jatuh tempo ${tglID(r.due)}${r.bayar ? ' • dibayar ' + tglID(r.bayar) : ''}</div></div>
           <div class="amt" style="font-weight:600">${rp(r.jumlah)}</div>
           <button class="pill ${r.status === 'Lunas' ? 'lunas' : telat ? 'telat' : 'belum'}" onclick="toggleCicilan(event,${r.row},'${r.status}')">${r.status === 'Lunas' ? 'Lunas' : telat ? 'Telat' : 'Belum'}</button></div>`; }).join(''); })()}</div>` : ''}
     </div>`;
   });
-  h += `<div class="muted" style="text-align:center">Ketuk status untuk mengubah Lunas / Belum.<br>Lebih praktis: input Pengeluaran kategori 🏦 Cicilan Utang — cicilan otomatis ditandai Lunas.</div>`;
+  h += `<div class="muted" style="text-align:center">Ketuk status untuk mengubah Lunas / Belum.<br>Bayar lewat tombol 💸 Bayar: bisa lebih dari 1 cicilan + foto bukti transfer.</div>`;
   $('utang').innerHTML = h;
+}
+/* ---------- bayar utang + bukti transfer ---------- */
+let BU = null;
+function alokasiUtang(nama, jumlah) {   // cicilan mana saja yang tertutup oleh pembayaran ini
+  const belum = UTANG.jadwal.filter(r => r.utang === nama && r.status !== 'Lunas').sort((a, b) => a.due < b.due ? -1 : 1);
+  const out = []; let sisa = jumlah;
+  for (const r of belum) { if (sisa <= 0) break; if (sisa >= r.jumlah) { out.push(esc(r.periode)); sisa -= r.jumlah; } else { out.push(esc(r.periode) + ' sebagian (' + rp(sisa) + ' dari ' + rp(r.jumlah) + ')'); sisa = 0; } }
+  return out;
+}
+function bukaBayarUtang(nama) {
+  const u = UTANG.utang.find(x => x.nama === nama); if (!u) return;
+  const akun = akunAktif();
+  let def = ''; try { def = localStorage.getItem('keu_bu_' + nama) || ''; } catch (e) {}
+  if (akun.indexOf(def) < 0) def = (/toko/i.test(nama) && akun.find(a => /pembayaran rumah/i.test(a))) || (/mobil/i.test(nama) && akun.find(a => /shina - bca/i.test(a))) || akun[0] || '';
+  BU = { nama, sisa: u.sisa, foto: null };
+  $('detailBody').innerHTML = `<h2>💸 Bayar ${esc(nama)}</h2>
+    <div class="muted" style="margin:-6px 0 4px">Sisa utang ${rp(u.sisa)}${u.next ? ' • cicilan berikutnya ' + rp(u.nextAmt) : ''}</div>
+    <input id="buJumlah" class="amount" inputmode="numeric" value="${u.nextAmt ? 'Rp' + Number(u.nextAmt).toLocaleString('id-ID') : ''}" placeholder="Rp0" autocomplete="off">
+    <div class="t2" id="buInfo" style="margin-top:6px;white-space:normal;overflow:visible"></div>
+    <label>Tanggal bayar</label><input id="buTgl" type="date" value="${INIT.hariIni}">
+    <label>Bayar dari akun</label><select id="buAkun">${akun.map(a => `<option ${a === def ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+    <label>Catatan</label><input id="buCatatan" placeholder="opsional" autocomplete="off">
+    <label>Bukti transfer</label>
+    <label for="buFoto" class="btn ghost" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:inherit;text-align:center;cursor:pointer">📷 Pilih / ambil foto</label>
+    <input id="buFoto" type="file" accept="image/*" style="display:none">
+    <div id="buPrev" style="margin-top:8px"></div>
+    <button class="btn" id="buSimpan" onclick="simpanBayarUtang()">Simpan Pembayaran</button>
+    <button class="btn ghost" onclick="tutupSheet()">Batal</button>`;
+  const upd = () => {
+    const n = Number($('buJumlah').value.replace(/[^0-9]/g, '')) || 0;
+    $('buInfo').innerHTML = !n ? '' : n > BU.sisa ? `<span class="out">⚠️ Melebihi sisa utang ${rp(BU.sisa)}</span>`
+      : 'Menutup: ' + alokasiUtang(nama, n).join(', ');
+  };
+  $('buJumlah').addEventListener('input', e => { const n = e.target.value.replace(/[^0-9]/g, ''); e.target.value = n ? 'Rp' + Number(n).toLocaleString('id-ID') : ''; upd(); });
+  $('buFoto').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    $('buPrev').innerHTML = '<div class="muted">Memproses foto…</div>';
+    try { BU.foto = await kompresFoto(f); $('buPrev').innerHTML = `<div style="position:relative"><img src="data:image/jpeg;base64,${BU.foto.data}" style="width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:var(--card2,#0001)">
+        <button class="chip" style="position:absolute;top:6px;right:6px" onclick="BU.foto=null;$('buFoto').value='';$('buPrev').innerHTML=''">✕ Hapus</button></div>`; }
+    catch (err) { BU.foto = null; $('buPrev').innerHTML = `<div class="out">❌ Foto tidak bisa dibaca: ${esc(err.message)}</div>`; }
+  });
+  upd();
+  bukaSheet('detail');
+}
+function kompresFoto(file, maks = 1600, q = 0.75) {   // kecilkan foto sebelum dikirim (≈200–400 KB)
+  return new Promise((ok, gagal) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maks / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok({ data: c.toDataURL('image/jpeg', q).split(',')[1], mime: 'image/jpeg' });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); gagal(new Error('format tidak didukung')); };
+    img.src = url;
+  });
+}
+async function simpanBayarUtang() {
+  const n = Number($('buJumlah').value.replace(/[^0-9]/g, '')) || 0;
+  if (!n) return toast('Isi jumlah pembayaran');
+  if (n > BU.sisa) return toast('❌ Melebihi sisa utang ' + rp(BU.sisa));
+  const b = $('buSimpan'); b.disabled = true; b.textContent = BU.foto ? 'Mengunggah bukti…' : 'Menyimpan…';
+  try {
+    const akun = $('buAkun').value; try { localStorage.setItem('keu_bu_' + BU.nama, akun); } catch (e) {}
+    const r = await call('apiBayarUtang', { utang: BU.nama, jumlah: n, tanggal: $('buTgl').value, akun, catatan: $('buCatatan').value, foto: BU.foto });
+    UTANG = { utang: r.utang, jadwal: r.jadwal }; utangBuka[BU.nama] = true;
+    tutupSheet(); renderUtang(); toast('✅ ' + (r.pesan || 'Pembayaran disimpan').split('\n').slice(0, 2).join(' • ')); loadHome();
+  } catch (e) { toast('❌ ' + e.message); b.disabled = false; b.textContent = 'Simpan Pembayaran'; }
 }
 async function toggleCicilan(ev, row, status) {
   ev.stopPropagation();
