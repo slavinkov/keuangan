@@ -521,9 +521,16 @@ function keluar(salah) {
 function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms || 3500); }
 function ikonKat(nama, tipe) { const k = INIT && INIT.kategori.find(x => x.nama === nama && (!tipe || x.tipe === tipe)); return k ? k.ikon : (tipe === 'Transfer' ? '🔁' : '•'); }
 
+/* ---------- buka langsung dari widget: #tambah, #bagi, #hutang ---------- */
+function bukaDariHash() {
+  const h = (location.hash || '').slice(1).toLowerCase(); if (!h || !INIT) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (h === 'tambah') bukaForm(); else if (h === 'bagi') bukaBagi(); else if (h === 'hutang' || h === 'utang') buka('utang');
+}
+window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.14-1';
+const APP_VER = '2026.12.16-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -709,7 +716,7 @@ async function loadHome(refresh) {
 }
 function renderHome(b) {
     const d = b.dash, init = b.init;
-    INIT = init; isiAkunSelect(); HOME_ADA = true;
+    INIT = init; isiAkunSelect(); HOME_ADA = true; setTimeout(bukaDariHash, 250);
     $('homeSub').textContent = 'Per ' + tglID(init.hariIni);
     const akun = init.akun.filter(a => a.aktif).sort((a, b) => b.saldo - a.saldo);
     const totalAkun = akun.reduce((s, a) => s + a.saldo, 0);
