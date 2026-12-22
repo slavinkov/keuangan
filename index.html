@@ -421,11 +421,19 @@ let INIT = null, fTipe = 'Pengeluaran', fKat = '';
 const now = new Date();
 /* ---------- cycle gajian: tanggal 23 s.d. 22 bulan berikutnya, dinamai bulan akhirnya ---------- */
 const CYCLE_MULAI = 23;
-function siklusDari(d) { let y = d.getFullYear(), m = d.getMonth() + 1; if (d.getDate() >= CYCLE_MULAI) { m++; if (m > 12) { m = 1; y++; } } return [y, m]; }
+/* pengecualian kalau gajian maju/mundur: 'tahun-bulan cycle': [tahun, bulan, tanggal mulai] (samakan dengan App.gs) */
+const CYCLE_KHUSUS = { '2027-01': [2026, 12, 22] };
+function mulaiCycle(y, m) { const k = CYCLE_KHUSUS[y + '-' + String(m).padStart(2, '0')]; return k ? new Date(k[0], k[1] - 1, k[2]) : new Date(y, m - 2, CYCLE_MULAI); }
+const cycleBerikut = (y, m) => m === 12 ? [y + 1, 1] : [y, m + 1];
+function akhirCycle(y, m) { const b = mulaiCycle(...cycleBerikut(y, m)); b.setDate(b.getDate() - 1); return b; }
+function siklusDari(d) { let y = d.getFullYear(), m = d.getMonth() + 1; if (d.getDate() >= CYCLE_MULAI) { m++; if (m > 12) { m = 1; y++; } }
+  const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate()), nx = cycleBerikut(y, m);
+  if (dd >= mulaiCycle(...nx)) [y, m] = nx; else if (dd < mulaiCycle(y, m)) { m--; if (m < 1) { m = 12; y--; } }
+  return [y, m]; }
 const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-function rentangSiklus(y, m) { return [isoD(new Date(y, m - 2, CYCLE_MULAI)), isoD(new Date(y, m - 1, CYCLE_MULAI - 1))]; }
+function rentangSiklus(y, m) { return [isoD(mulaiCycle(y, m)), isoD(akhirCycle(y, m))]; }
 const BLN3 = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-function teksRentang(y, m) { const a = new Date(y, m - 2, CYCLE_MULAI), b = new Date(y, m - 1, CYCLE_MULAI - 1);
+function teksRentang(y, m) { const a = mulaiCycle(y, m), b = akhirCycle(y, m);
   return a.getDate() + ' ' + BLN3[a.getMonth()] + (a.getFullYear() !== b.getFullYear() ? ' ' + a.getFullYear() : '') + ' – ' + b.getDate() + ' ' + BLN3[b.getMonth()] + ' ' + b.getFullYear(); }
 function labelSiklus(y, m) { return `<span class="cyc">Cycle</span><span class="cycm">${NAMA_BLN[m - 1]} ${y}</span><span class="cycr">${teksRentang(y, m)}</span>`; }
 const BULAN = { tx: siklusDari(now), lap: siklusDari(now) };
@@ -530,7 +538,7 @@ function bukaDariHash() {
 window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.16-1';
+const APP_VER = '2026.12.22-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
