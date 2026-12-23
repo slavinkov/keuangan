@@ -538,7 +538,7 @@ function bukaDariHash() {
 window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.22-1';
+const APP_VER = '2026.12.23-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1168,8 +1168,10 @@ function renderUtang() {
 let BU = null;
 function alokasiUtang(nama, jumlah) {   // cicilan mana saja yang tertutup oleh pembayaran ini
   const belum = UTANG.jadwal.filter(r => r.utang === nama && r.status !== 'Lunas').sort((a, b) => a.due < b.due ? -1 : 1);
-  const out = []; let sisa = jumlah;
-  for (const r of belum) { if (sisa <= 0) break; if (sisa >= r.jumlah) { out.push(esc(r.periode)); sisa -= r.jumlah; } else { out.push(esc(r.periode) + ' sebagian (' + rp(sisa) + ' dari ' + rp(r.jumlah) + ')'); sisa = 0; } }
+  const out = []; let sisa = jumlah;   // cicilan yang sedang ditagih dulu, kelebihannya memotong cicilan paling akhir (sama dengan server)
+  const bayar = r => { if (sisa >= r.jumlah) { out.push(esc(r.periode)); sisa -= r.jumlah; } else { out.push(esc(r.periode) + ' sebagian (' + rp(sisa) + ' dari ' + rp(r.jumlah) + ')'); sisa = 0; } };
+  if (belum.length) bayar(belum[0]);
+  for (let k = belum.length - 1; k >= 1 && sisa > 0; k--) bayar(belum[k]);
   return out;
 }
 function bukaBayarUtang(nama) {
