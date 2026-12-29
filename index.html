@@ -412,6 +412,7 @@
 <div class="sheet" id="detail"><div class="grab"></div><div id="detailBody"></div></div>
 
 <div class="toast" id="toast"></div>
+<div class="toast" id="antreBar" style="display:none;bottom:calc(150px + env(safe-area-inset-bottom));background:#92400E;cursor:pointer" onclick="prosesAntre()"></div>
 
 </div>
 <script>
@@ -455,13 +456,19 @@ function terapkanHide() {
 function toggleHide() { HIDE = !HIDE; try { localStorage.setItem('keu_hide', HIDE ? '1' : '0'); } catch (e) {} terapkanHide(); }
 const tglID = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return +d + ' ' + NAMA_BLN[+m - 1].slice(0, 3) + ' ' + y; };
 const pct = x => Math.max(0, Math.min(100, Math.round(x * 100)));
+const BATAS_TUNGGU = 30000;   // server tidak menjawab dalam 30 detik → anggap koneksi bermasalah
+function errJaringan(msg) { const e = new Error(msg); e.jaringan = true; return e; }
 async function call(fn, ...args) {
-  let r;
+  let r, j;
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const tm = ac ? setTimeout(() => ac.abort(), BATAS_TUNGGU) : null;
   try {
     r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                               body: JSON.stringify({ token: TK, api: fn, args }) });
-  } catch (e) { throw new Error('Tidak bisa terhubung. Cek koneksi internet.'); }
-  const j = await r.json();
+                               body: JSON.stringify({ token: TK, api: fn, args }), signal: ac ? ac.signal : undefined });
+    j = await r.json();
+  } catch (e) {
+    throw errJaringan(e && e.name === 'AbortError' ? 'Server lambat menjawab.' : 'Tidak bisa terhubung. Cek koneksi internet.');
+  } finally { if (tm) clearTimeout(tm); }
   if (!j.ok) { if (/Token salah/.test(j.error || j.pesan || '')) { keluar(true); } throw new Error(j.error || j.pesan || 'Gagal'); }
   if (UBAH.indexOf(fn) > -1) bersihCache();
   return j.data;
@@ -538,7 +545,7 @@ function bukaDariHash() {
 window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.23-1';
+const APP_VER = '2026.12.29-1';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -610,7 +617,7 @@ const ARGS_TERAKHIR = {};
 addEventListener('scroll', () => document.body.classList.toggle('gulir', scrollY > 4), { passive: true });
 async function refreshLayar() {
   const s = document.querySelector('.screen.on').id.slice(2);
-  if (s === 'home') { SEGAR_PADA_RESET(); return loadHome(true); }
+  if (s === 'home') { SEGAR_PADA_RESET(); SUDAH_PANASKAN = false; prosesAntre(); return loadHome(true); }
   const cari = $('q').value.trim().length >= 2;
   if (s === 'tx' && !cari) { TX_SEGAR = true; try { return await loadTx(); } finally { TX_SEGAR = false; } }
   const fn = s === 'tx' ? (cari ? 'apiCari' : 'apiTransaksi') : s === 'utang' ? 'apiUtang'
@@ -621,6 +628,12 @@ async function refreshLayar() {
   const dt = await call(fn, ...args);
   MEM[k] = dt; SEGAR_PADA[k] = Date.now(); try { localStorage.setItem(k, JSON.stringify(dt)); } catch (e) {}
   segarkan(fn);
+  basiSemua(k);
+}
+/** Semua data lain dianggap lama: tetap tampil, tapi diperbarui saat menunya dibuka; beranda ikut diambil ulang. */
+function basiSemua(kecuali) {
+  for (const x in SEGAR_PADA) if (x !== kecuali) delete SEGAR_PADA[x];
+  HOME_BASI = true; SUDAH_PANASKAN = false; loadHome(); prosesAntre();
 }
 function SEGAR_PADA_RESET() { for (const k in SEGAR_PADA) delete SEGAR_PADA[k]; }
 const URUT_TAB = ['home', 'tx', 'utang', 'more'];
@@ -643,7 +656,8 @@ function buka(s) {
   muatLayar(s);
   if (dari !== ke && dari > -1) animMasuk($('s-' + s), ke > dari ? 1 : -1);
 }
-function muatLayar(s) { if (s === 'tx') loadTx(); if (s === 'utang') loadUtang(); if (s === 'more') loadMore(); }
+let HOME_BASI = false, HOME_PADA = Date.now();
+function muatLayar(s) { if (s === 'home' && (HOME_BASI || Date.now() - HOME_PADA > 60000)) { HOME_BASI = false; loadHome(); } if (s === 'tx') loadTx(); if (s === 'utang') loadUtang(); if (s === 'more') loadMore(); }
 
 /* ---------- geser kiri/kanan antar menu ---------- */
 (function () {
@@ -715,7 +729,7 @@ async function loadHome(refresh) {
       const [dash, init] = await Promise.all([call('apiDashboard'), call('apiInit')]); b = { init, dash }; }
     if (seq !== BOOT_SEQ) return;
     try { localStorage.setItem('keu_boot', JSON.stringify(b)); } catch (e) {}
-    renderHome(b);
+    renderHome(b); HOME_PADA = Date.now();
     setTimeout(panaskan, 300);
   } catch (e) {
     if (HOME_ADA) { $('homeSub').textContent = 'Gagal memperbarui • data terakhir'; toast('❌ ' + e.message); }
@@ -973,16 +987,82 @@ async function simpan() {
   if (!d.jumlah) return toast('Isi jumlah dulu');
   if (fTipe !== 'Transfer' && !d.kategori) return toast('Pilih kategori dulu');
   if (fTipe === 'Transfer' && d.akun === d.akunTujuan) return toast('Akun asal & tujuan tidak boleh sama');
-  $('fSimpan').disabled = true;
+  if ($('fSimpan').disabled) return;
+  const editId = EDIT_ID, formLama = { tipe: fTipe, kat: fKat, d };
+  // tutup form langsung, simpan di belakang (tidak perlu menunggu server)
+  if (EDIT_ID) $('fTgl').value = '';
+  EDIT_ID = null; $('fJumlah').value = ''; $('fCatatan').value = ''; fKat = '';
+  tutupSheet(); toast('⏳ Menyimpan…', 30000);
+  const sebelum = editId ? 0 : hitungKembar(d);
   try {
-    const r = EDIT_ID ? await call('apiEdit', EDIT_ID, d) : await call('apiSimpan', d);
-    if (EDIT_ID) $('fTgl').value = '';
-    EDIT_ID = null; $('fJumlah').value = ''; $('fCatatan').value = ''; fKat = '';
-    tutupSheet(); toast(HIDE ? r.pesan.replace(/Rp[\d.]+/g, 'Rp ••••') : r.pesan, 5000); loadHome();
-    if ($('s-tx').classList.contains('on')) loadTx();
-    if ($('s-utang').classList.contains('on')) loadUtang();
-  } catch (e) { toast('❌ ' + e.message, 5000); }
-  $('fSimpan').disabled = false;
+    const r = editId ? await call('apiEdit', editId, d) : await call('apiSimpan', d);
+    setelahSimpan(r.pesan);
+  } catch (e) {
+    if (!e.jaringan) {   // ditolak server (mis. data tidak valid) → buka lagi formnya
+      toast('❌ ' + e.message, 6000); kembalikanForm(formLama, editId); return;
+    }
+    if (editId) { toast('⚠️ Koneksi bermasalah. Cek apakah perubahan sudah tersimpan.', 6000); segarkanSemua(); return; }
+    if (await sudahTersimpan(d, sebelum)) { setelahSimpan('✅ Tersimpan'); return; }
+    tambahAntre(d); toast('⚠️ Belum terkirim. Akan dikirim ulang otomatis.', 6000);
+  }
+}
+function setelahSimpan(pesan) {
+  toast(HIDE ? String(pesan).replace(/Rp[\d.]+/g, 'Rp ••••') : pesan, 5000);
+  segarkanSemua();
+}
+function kembalikanForm(f, editId) {
+  EDIT_ID = editId; fTipe = f.tipe; fKat = f.kat; renderForm();
+  $('fTgl').value = f.d.tanggal; $('fAkun').value = f.d.akun; if (f.d.akunTujuan) $('fTujuan').value = f.d.akunTujuan;
+  $('fJumlah').value = f.d.jumlah; $('fCatatan').value = f.d.catatan; bukaSheet('form');
+}
+/* ---------- cek ulang & antrean: kalau koneksi putus setelah tombol Simpan ---------- */
+const cocokTx = (t, d) => t.tgl === d.tanggal && t.tipe === d.tipe && t.akun === d.akun && Number(t.jumlah) === bacaAngka(d.jumlah)
+  && (d.tipe !== 'Transfer' || t.tujuan === d.akunTujuan) && String(t.catatan || '').indexOf(String(d.catatan || '').trim()) > -1;
+function hitungKembar(d) {   // berapa transaksi persis sama yang sudah ada di cache (supaya tidak salah anggap)
+  try { const [y, m] = siklusDari(new Date(d.tanggal + 'T12:00')), k = 'keu_c_apiTransaksi' + JSON.stringify([y, m, ''])
+    const l = MEM[k] || JSON.parse(localStorage.getItem(k) || 'null'); return l ? l.filter(t => cocokTx(t, d)).length : 0; } catch (e) { return 0; }
+}
+async function sudahTersimpan(d, sebelum) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      try { await call('apiSegarkan'); } catch (e) {}
+      const [y, m] = siklusDari(new Date(d.tanggal + 'T12:00'));
+      const l = await call('apiTransaksi', y, m, '');
+      return l.filter(t => cocokTx(t, d)).length > sebelum;
+    } catch (e) { await new Promise(r => setTimeout(r, 3000)); }
+  }
+  return false;
+}
+const bacaAntre = () => { try { return JSON.parse(localStorage.getItem('keu_antre') || '[]'); } catch (e) { return []; } };
+function tulisAntre(a) { try { localStorage.setItem('keu_antre', JSON.stringify(a)); } catch (e) {} tampilAntre(); }
+function tambahAntre(d) { const a = bacaAntre(); a.push({ d, sebelum: hitungKembar(d), pada: Date.now() }); tulisAntre(a); }
+function tampilAntre() {
+  const n = bacaAntre().length, el = $('antreBar'); if (!el) return;
+  el.style.display = n ? 'block' : 'none';
+  el.textContent = n ? `⏳ ${n} transaksi belum terkirim • ketuk untuk kirim ulang` : '';
+}
+let ANTRE_JALAN = false;
+async function prosesAntre() {
+  if (ANTRE_JALAN || !TK) return; const a = bacaAntre(); if (!a.length) return;
+  ANTRE_JALAN = true; let terkirim = 0;
+  try {
+    for (const it of a.slice()) {
+      try {
+        if (!(await sudahTersimpan(it.d, it.sebelum))) await call('apiSimpan', it.d);
+        tulisAntre(bacaAntre().filter(x => x.pada !== it.pada)); terkirim++;
+      } catch (e) { if (!e.jaringan) { toast('❌ ' + e.message, 6000); tulisAntre(bacaAntre().filter(x => x.pada !== it.pada)); } else break; }
+    }
+  } finally { ANTRE_JALAN = false; }
+  if (terkirim) { toast(`✅ ${terkirim} transaksi tertunda sudah tersimpan`, 5000); segarkanSemua(); }
+}
+addEventListener('online', () => prosesAntre());
+/** Ambil ulang layar yang sedang dibuka + beranda, lalu menu lain disiapkan di belakang. */
+function segarkanSemua() {
+  bersihCache(); SUDAH_PANASKAN = false; HOME_BASI = false;
+  loadHome();
+  if ($('s-tx').classList.contains('on')) loadTx();
+  if ($('s-utang').classList.contains('on')) loadUtang();
+  if ($('s-more').classList.contains('on')) loadMore();
 }
 
 
@@ -1466,10 +1546,11 @@ async function loadAset() {
 }
 
 terapkanHide();
-if (TK) loadHome(); else tampilLogin();
+if (TK) { loadHome(); tampilAntre(); setTimeout(prosesAntre, 2500); } else tampilLogin();
 let terakhirMuat = Date.now();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && TK && Date.now() - terakhirMuat > 60000) { terakhirMuat = Date.now(); loadHome(); }
+  if (document.visibilityState === 'visible' && TK) prosesAntre();
+  if (document.visibilityState === 'visible' && TK && Date.now() - terakhirMuat > 60000) { terakhirMuat = Date.now(); SEGAR_PADA_RESET(); HOME_BASI = true; loadHome(); }
 });
 </script>
 </body>
