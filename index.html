@@ -545,7 +545,7 @@ function bukaDariHash() {
 window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.29-1';
+const APP_VER = '2026.12.29-2';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -995,8 +995,12 @@ async function simpan() {
   tutupSheet(); toast('⏳ Menyimpan…', 30000);
   const sebelum = editId ? 0 : hitungKembar(d);
   try {
-    const r = editId ? await call('apiEdit', editId, d) : await call('apiSimpan', d);
-    setelahSimpan(r.pesan);
+    const kirim = (editId ? call('apiEdit', editId, d) : call('apiSimpan', d)).then(r => ({ r }));
+    const st = { selesai: false };
+    // server kadang lama sekali menjawab padahal datanya sudah masuk → setelah beberapa detik cek sendiri
+    const hasil = await Promise.race([kirim, editId ? new Promise(() => {}) : pantauTersimpan(d, sebelum, st)])
+      .finally(() => { st.selesai = true; });
+    setelahSimpan(hasil.r ? hasil.r.pesan : '✅ Tersimpan');
   } catch (e) {
     if (!e.jaringan) {   // ditolak server (mis. data tidak valid) → buka lagi formnya
       toast('❌ ' + e.message, 6000); kembalikanForm(formLama, editId); return;
@@ -1021,6 +1025,22 @@ const cocokTx = (t, d) => t.tgl === d.tanggal && t.tipe === d.tipe && t.akun ===
 function hitungKembar(d) {   // berapa transaksi persis sama yang sudah ada di cache (supaya tidak salah anggap)
   try { const [y, m] = siklusDari(new Date(d.tanggal + 'T12:00')), k = 'keu_c_apiTransaksi' + JSON.stringify([y, m, ''])
     const l = MEM[k] || JSON.parse(localStorage.getItem(k) || 'null'); return l ? l.filter(t => cocokTx(t, d)).length : 0; } catch (e) { return 0; }
+}
+async function cekSekali(d, sebelum) {
+  try { await call('apiSegarkan'); } catch (e) {}
+  const [y, m] = siklusDari(new Date(d.tanggal + 'T12:00'));
+  const l = await call('apiTransaksi', y, m, '');
+  return l.filter(t => cocokTx(t, d)).length > sebelum;
+}
+async function pantauTersimpan(d, sebelum, st) {   // selesai kalau transaksinya sudah terlihat di server; kalau tidak, tidak pernah selesai
+  const tunggu = ms => new Promise(r => setTimeout(r, ms));
+  await tunggu(6000);
+  for (let i = 0; i < 5 && !st.selesai; i++) {
+    if (i === 0) toast('⏳ Menyimpan… server lambat, sedang dicek', 30000);
+    try { if (await cekSekali(d, sebelum)) return { ok: true }; } catch (e) {}
+    if (!st.selesai) await tunggu(4000);
+  }
+  return new Promise(() => {});
 }
 async function sudahTersimpan(d, sebelum) {
   for (let i = 0; i < 2; i++) {
