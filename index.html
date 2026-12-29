@@ -545,7 +545,7 @@ function bukaDariHash() {
 window.addEventListener('hashchange', bukaDariHash);
 /* ---------- navigasi ---------- */
 document.querySelectorAll('.tabs button[data-s]').forEach(b => b.onclick = () => buka(b.dataset.s));
-const APP_VER = '2026.12.29-2';
+const APP_VER = '2026.12.29-3';
 try { localStorage.setItem('keu_ver', APP_VER); } catch (e) {}   // data tersimpan TIDAK dihapus saat update → app tetap langsung tampil
 /* ---------- update otomatis: cek versi terbaru di server tiap app dibuka ---------- */
 async function cekUpdate() {
@@ -1361,11 +1361,12 @@ function donutSvg(seg, total) {   // seg: [{nilai, warna}] – donut dengan cela
   return `<svg viewBox="0 0 140 140" class="donut" role="img" aria-label="Komposisi pengeluaran">${arcs}
     <text x="70" y="64" text-anchor="middle" class="d1">Total keluar</text><text x="70" y="82" text-anchor="middle" class="d2">${HIDE ? 'Rp ••••' : rpS(total).replace(/<[^>]+>/g, '')}</text></svg>`;
 }
-async function bukaKatLap(nama) {
+async function bukaKatLap(nama, tipe) {
+  tipe = tipe || 'Pengeluaran';
   const [y, m] = BULAN.lap;
   $('detailBody').innerHTML = `<h2>${esc(nama)}</h2><div class="muted">${teksRentang(y, m)}</div><div class="loading">Memuat…</div>`; bukaSheet('detail');
   try {
-    const list = (await callC('apiTransaksi', y, m, '')).filter(t => t.tipe === 'Pengeluaran' && t.kat === nama).sort((a, b) => b.jumlah - a.jumlah);
+    const list = (await callC('apiTransaksi', y, m, '')).filter(t => t.tipe === tipe && t.kat === nama).sort((a, b) => b.jumlah - a.jumlah);
     const tot = list.reduce((s, t) => s + t.jumlah, 0);
     $('detailBody').innerHTML = `<h2>${esc(nama)}</h2><div class="muted" style="margin-bottom:8px">${teksRentang(y, m)} • ${list.length} transaksi • ${rp(tot)}</div>
       <div class="list">${list.map(itemTx).join('') || '<div class="muted">Tidak ada transaksi.</div>'}</div>
@@ -1471,6 +1472,22 @@ function renderLap(r, ut) {
       <div class="stack-leg"><div><span><i style="background:var(--s1)"></i>Rutin (biaya hidup)</span><b>${rp(rut)}</b><span class="t2">${pctTeks(rut / r.keluar)}</span></div>
         <div><span><i style="background:var(--s2)"></i>Tidak rutin</span><b>${rp(non)}</b><span class="t2">${pctTeks(non / r.keluar)}</span></div></div>
       ${nonKat.length ? `<div class="t2" style="margin-top:8px">Tidak rutin terbesar: ${nonKat.map(k => `${esc(k.nama)} ${rp(k.jumlah)}`).join(' • ')}</div>` : ''}</div>`;
+  }
+  // 7. Rincian transaksi rutin: kategori mana saja & berapa
+  {
+    const baris = (list, tot, tipe) => list.map(k => `<button class="lg-row" onclick="bukaKatLap('${esc(k.nama).replace(/'/g, "\\'")}','${tipe}')">
+        <span style="font-size:13px">${ikonKat(k.nama, tipe)}</span><span class="lg-n">${esc(k.nama)}</span><span class="lg-p">${pctTeks(tot ? k.jumlah / tot : 0)}</span><span class="lg-v">${rp(k.jumlah)}</span><span class="chev">›</span></button>`).join('');
+    const kelR = kel.filter(k => k.rutin && k.jumlah > 0), kelN = kel.filter(k => !k.rutin && k.jumlah > 0);
+    const masR = mas.filter(k => k.rutin && k.jumlah > 0), masN = mas.filter(k => !k.rutin && k.jumlah > 0);
+    const jml = l => l.reduce((s, k) => s + k.jumlah, 0);
+    const blok = (judul, list, tipe, buka) => list.length ? `<details ${buka ? 'open' : ''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:600;display:flex;justify-content:space-between">
+        <span>${judul} (${list.length})</span><span>${rp(jml(list))}</span></summary><div class="lap-leg" style="margin-top:4px">${baris(list, jml(list), tipe)}</div></details>` : '';
+    if (kelR.length || masR.length) h += `<div class="card"><h3><span>Rincian transaksi rutin</span></h3>
+      ${blok('Pengeluaran rutin', kelR, 'Pengeluaran', true)}
+      ${blok('Pemasukan rutin', masR, 'Pemasukan', false)}
+      ${blok('Pengeluaran tidak rutin', kelN, 'Pengeluaran', false)}
+      ${blok('Pemasukan tidak rutin', masN, 'Pemasukan', false)}
+      <div class="t2" style="margin-top:8px">Rutin/tidak diatur per kategori di sheet Kategori (kolom "Rutin?"). Ketuk kategori untuk melihat transaksinya.</div></div>`;
   }
   // 8. Tren 6 cycle
   const nilai = t => LAP_RUTIN ? [t.masukRutin, t.keluarRutin] : [t.masuk, t.keluar];
